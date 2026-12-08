@@ -9,7 +9,7 @@ A single web page that reads how an Asana workspace is set up (teams, projects, 
 - The Asana personal access token is held in memory only, is never stored, and is cleared when the scan ends or the tab closes.
 - The page only makes GET requests. It cannot change anything in Asana.
 - Never in the report: task names, notes, comments, attachments, people's names or emails, custom field values, status update text.
-- In the report: counts, types, settings, and the names of structural things (projects, sections, fields, options, tags, templates). Before saving, the person running it reviews each name and can show it, replace it with a neutral code, or hide it. Project names are coded by default, and names that share a word with a project name are flagged and coded.
+- In the report: counts, types, settings, and the names of structural things (sections, fields, options, tags, templates). Project names are replaced with neutral labels such as "Planning Roadmap #3".
 
 ## Use
 

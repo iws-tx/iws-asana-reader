@@ -56,7 +56,7 @@
 <body>
 <main>
   <h1>Asana structure report</h1>
-  <p class="sub">This page looks at how your Asana is set up (teams, projects, sections, fields, templates) and writes a report about that setup. It runs entirely in this browser tab and sends nothing anywhere except to Asana itself. You read the report before deciding to share it.</p>
+  <p class="sub">This page looks at how your Asana is set up (teams, projects, sections, fields, templates) and writes a report about that setup. It runs entirely in this browser tab and sends nothing anywhere except to Asana itself. You see the report before deciding to share it.</p>
 
   <div id="demoBanner" class="banner demo hidden"><strong>Demo mode.</strong> This uses made-up sample data and never contacts Asana. Remove <code>?demo</code> from the address to run it for real.</div>
   <div id="errBanner" class="banner err hidden"></div>
@@ -89,32 +89,16 @@
     </div>
   </section>
 
-  <section class="card hidden" id="s3">
-    <div class="step">Step 3</div>
-    <h2>Choose which names appear in the report</h2>
-    <p>The report never includes task names, notes, comments, attachments, people's names or emails. It does include the <em>names</em> of things like projects, sections and fields, because those describe the setup. Any of them could contain a client's name, so review this list.</p>
-    <ul class="tight small">
-      <li><strong>Show</strong> keeps the name as it is.</li>
-      <li><strong>Code</strong> swaps it for a neutral label like "Section S12".</li>
-      <li><strong>Hide</strong> drops it entirely.</li>
-    </ul>
-    <p class="small">Project names are set to <strong>Code</strong> by default. Rows marked <span class="pill">check</span> share a word with a project name, so they may name a client.</p>
-    <div class="row" style="margin-top:4px"><input type="text" id="nameFilter" placeholder="Filter names" style="max-width:280px"><label class="check" style="margin:0"><input type="checkbox" id="onlyFlagged"> <span>Only show rows marked check</span></label></div>
-    <div id="nameTables"></div>
-    <div class="row"><button id="toPreviewBtn">Preview report</button></div>
-  </section>
-
   <section class="card hidden" id="s4">
-    <div class="step">Step 4</div>
+    <div class="step">Step 3</div>
     <h2>Read the report, then save it</h2>
-    <p>This is exactly what will be in the files. Nothing has been sent anywhere. Save both files, read them if you like, and send them to Seth.</p>
+    <p>This is exactly what will be in the files. Nothing has been sent anywhere. Task names, notes, comments, people and field values are never included, and project names are replaced with neutral labels. Save both files and send them to Seth.</p>
     <div class="tabs row" style="margin-top:4px;gap:4px"><button id="tabMd" class="active">Readable summary</button><button id="tabJson">Full data (JSON)</button></div>
     <textarea id="preview" readonly></textarea>
     <div class="row">
       <button id="dlBoth">Save both files</button>
       <button id="dlMd" class="secondary">Save summary (.md)</button>
       <button id="dlJson" class="secondary">Save data (.json)</button>
-      <button id="backNames" class="secondary">Back to names</button>
     </div>
     <p class="small muted" style="margin-top:12px">Reminder: delete the token in Asana's developer console now that the scan is finished.</p>
   </section>
@@ -123,7 +107,7 @@
 <script>
 "use strict";
 (function () {
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const API = 'https://app.asana.com/api/1.0';
 const DEMO = new URLSearchParams(location.search).has('demo');
 const CONCURRENCY = 4;
@@ -219,11 +203,11 @@ const KINDS = [
   ['section', 'Sections', 'Section S', 'show'],
   ['field', 'Custom fields', 'Field F', 'show'],
   ['option', 'Custom field options', 'Option O', 'show'],
-  ['tag', 'Tags', 'Tag G', 'code'],
+  ['tag', 'Tags', 'Tag G', 'show'],
   ['ptemplate', 'Project templates', 'Template PT', 'show'],
   ['ttemplate', 'Task templates', 'Task template TT', 'show'],
   ['portfolio', 'Portfolios', 'Portfolio PF', 'show'],
-  ['goal', 'Goals', 'Goal GL', 'code'],
+  ['goal', 'Goals', 'Goal GL', 'show'],
   ['status', 'Custom type statuses', 'Status ST', 'show'],
 ];
 const KIND = Object.fromEntries(KINDS.map(k => [k[0], { label: k[1], prefix: k[2], def: k[3] }]));
@@ -250,24 +234,6 @@ function assignCodes() {
     }
     counters[n.kind] = (counters[n.kind] || 0) + 1;
     n.code = KIND[n.kind].prefix + counters[n.kind];
-  }
-}
-
-// Flag names that share an unusual word with a project name (possible client names).
-function flagNames() {
-  const words = (s) => (s.toLowerCase().match(/[a-zÀ-ɏ][a-zÀ-ɏ'\-]{2,}/g) || []);
-  const common = new Set(['the','and','for','with','new','old','plan','planning','project','projects','roadmap','app','application','review','team','client','clients','household','family','case','annuity','life','insurance','policy','account','accounts','task','tasks','template','copy','of','to','in','on','step','phase','done','open','closed','complete','completed','pending','approved','submitted','status','notes','meeting','follow','up','onboarding','service','trust','estate','ira','roth','rollover','transfer','eagle','sales','ops','operations','admin']);
-  const templateWords = new Set();
-  for (const n of names.values()) if (n.kind === 'ptemplate') words(n.raw).forEach(w => templateWords.add(w));
-  const projectWordCount = new Map();
-  for (const n of names.values()) if (n.kind === 'project') new Set(words(n.raw)).forEach(w => projectWordCount.set(w, (projectWordCount.get(w) || 0) + 1));
-  const projects = [...names.values()].filter(n => n.kind === 'project').length;
-  const rare = new Set();
-  for (const [w, c] of projectWordCount) if (!common.has(w) && !templateWords.has(w) && (c <= 2 || c <= projects * 0.05)) rare.add(w);
-  for (const n of names.values()) {
-    n.flagged = false;
-    if (n.kind === 'project' || n.kind === 'ptemplate') continue;
-    if (words(n.raw).some(w => rare.has(w))) { n.flagged = true; if (n.mode === 'show') n.mode = 'code'; }
   }
 }
 
@@ -657,17 +623,16 @@ $('scanBtn').onclick = async () => {
   showErr(''); cancelled = false;
   $('scanBtn').disabled = true; $('cancelBtn').classList.remove('hidden');
   $('progressWrap').classList.remove('hidden'); $('log').textContent = '';
-  $('s3').classList.add('hidden'); $('s4').classList.add('hidden');
+  $('s4').classList.add('hidden');
   const opts = { archived: $('optArchived').checked, tasks: $('optTasks').checked, subtasks: $('optSubtasks').checked && $('optTasks').checked };
   try {
     model = await scan($('workspace').value, opts);
-    assignCodes(); flagNames();
+    assignCodes();
     log('Scan finished. ' + model.unavailable.length + ' parts could not be read.');
     $('progressText').textContent = 'Done.';
     forgetToken();
-    renderNames();
-    $('s3').classList.remove('hidden');
-    $('s3').scrollIntoView({ behavior: 'smooth' });
+    $('s4').classList.remove('hidden'); renderPreview();
+    $('s4').scrollIntoView({ behavior: 'smooth' });
   } catch (e) {
     showErr(e.message === 'cancelled' ? 'Scan stopped.' : 'The scan stopped: ' + reason(e));
   } finally {
@@ -676,47 +641,6 @@ $('scanBtn').onclick = async () => {
 };
 $('cancelBtn').onclick = () => { cancelled = true; };
 
-function renderNames() {
-  const host = $('nameTables'); host.innerHTML = '';
-  const filter = $('nameFilter').value.trim().toLowerCase();
-  const onlyFlag = $('onlyFlagged').checked;
-  for (const [kind] of KINDS) {
-    let rows = [...names.values()].filter(n => n.kind === kind);
-    if (!rows.length) continue;
-    const total = rows.length;
-    rows = rows.filter(n => (!filter || n.raw.toLowerCase().includes(filter)) && (!onlyFlag || n.flagged)).sort((a, b) => (b.flagged - a.flagged) || a.raw.localeCompare(b.raw));
-    if (!rows.length) continue;
-    const head = document.createElement('div'); head.className = 'kindhead';
-    const h = document.createElement('h3'); h.textContent = KIND[kind].label + ' (' + total + ')'; head.appendChild(h);
-    const bulk = document.createElement('div'); bulk.className = 'bulk row'; bulk.style.marginTop = '0';
-    for (const mode of ['show', 'code', 'hide']) {
-      const b = document.createElement('button'); b.className = 'secondary'; b.textContent = 'All ' + mode;
-      b.onclick = () => { names.forEach(n => { if (n.kind === kind) n.mode = mode; }); renderNames(); };
-      bulk.appendChild(b);
-    }
-    head.appendChild(bulk); host.appendChild(head);
-    const wrap = document.createElement('div'); wrap.className = 'scroll'; wrap.style.maxHeight = '300px';
-    const table = document.createElement('table');
-    table.innerHTML = '<thead><tr><th>Name in Asana</th><th>In report</th><th>Appears as</th></tr></thead>';
-    const tb = document.createElement('tbody');
-    for (const n of rows) {
-      const tr = document.createElement('tr'); if (n.flagged) tr.className = 'flag';
-      const td1 = document.createElement('td'); td1.textContent = n.raw;
-      if (n.flagged) { const pill = document.createElement('span'); pill.className = 'pill'; pill.textContent = 'check'; td1.appendChild(pill); }
-      const td2 = document.createElement('td'); const sel = document.createElement('select');
-      for (const mode of ['show', 'code', 'hide']) { const o = document.createElement('option'); o.value = mode; o.textContent = mode[0].toUpperCase() + mode.slice(1); if (n.mode === mode) o.selected = true; sel.appendChild(o); }
-      const td3 = document.createElement('td'); td3.className = 'muted';
-      const upd = () => { td3.textContent = resolveName(n.key); };
-      sel.onchange = () => { n.mode = sel.value; upd(); };
-      upd(); td2.appendChild(sel);
-      tr.append(td1, td2, td3); tb.appendChild(tr);
-    }
-    table.appendChild(tb); wrap.appendChild(table); host.appendChild(wrap);
-  }
-}
-$('nameFilter').oninput = renderNames;
-$('onlyFlagged').onchange = renderNames;
-
 function currentOutputs() { const r = exportModel(); return { json: JSON.stringify(r, null, 2), md: toMarkdown(r) }; }
 function renderPreview() {
   const o = currentOutputs();
@@ -724,10 +648,8 @@ function renderPreview() {
   $('tabMd').classList.toggle('active', previewTab === 'md');
   $('tabJson').classList.toggle('active', previewTab === 'json');
 }
-$('toPreviewBtn').onclick = () => { $('s4').classList.remove('hidden'); renderPreview(); $('s4').scrollIntoView({ behavior: 'smooth' }); };
 $('tabMd').onclick = () => { previewTab = 'md'; renderPreview(); };
 $('tabJson').onclick = () => { previewTab = 'json'; renderPreview(); };
-$('backNames').onclick = () => { $('s3').scrollIntoView({ behavior: 'smooth' }); };
 
 function download(filename, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type }));
