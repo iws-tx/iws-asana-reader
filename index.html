@@ -123,7 +123,7 @@
 <script>
 "use strict";
 (function () {
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const API = 'https://app.asana.com/api/1.0';
 const DEMO = new URLSearchParams(location.search).has('demo');
 const CONCURRENCY = 4;
@@ -406,6 +406,16 @@ async function scan(wsGid, opts) {
   progressTotal = projects.length; progressDone = 0;
   $('progress').max = progressTotal;
 
+  // Projects can belong to teams the team list didn't return (e.g. teams the user isn't listed in). Look those up.
+  const unknownTeams = [...new Set(projects.filter(p => p.team && p.team.gid && !teamRef.has(p.team.gid)).map(p => p.team.gid))];
+  for (const tg of unknownTeams) {
+    const tid = 'T' + (m.teams.length + 1);
+    teamRef.set(tg, tid);
+    let t = null;
+    try { t = (await apiGet('/teams/' + tg, { opt_fields: 'name,visibility' })).data; } catch (e) { /* name not visible */ }
+    m.teams.push({ id: tid, name: t ? nm('team', t.name) : null, visibility: t ? t.visibility || null : null, members: null, projects: 0, found_via_project: true });
+  }
+  const noTeam = projects.filter(p => !p.team || !p.team.gid).length;
   const customTypeSeen = new Map();
   const results = new Array(projects.length);
   await pool(projects, CONCURRENCY, async (p, idx) => {
@@ -438,7 +448,7 @@ async function scan(wsGid, opts) {
     projects: m.projects.length, active_projects: m.projects.filter(p => !p.archived).length,
     sections: m.projects.reduce((a, p) => a + p.sections.length, 0),
     tasks: opts.tasks ? m.projects.reduce((a, p) => a + (p.tasks ? p.tasks.total : 0), 0) : null,
-    custom_fields: m.custom_fields.length, tags: m.tags.length, project_templates: m.project_templates.length,
+    custom_fields: m.custom_fields.length, tags: m.tags.length, project_templates: m.project_templates.length, projects_without_team: noTeam,
   };
   return m;
 }
@@ -590,7 +600,7 @@ function toMarkdown(r) {
   r.projects.forEach(p => {
     L.push('### ' + p.name + (p.archived ? ' (archived)' : ''), '');
     const bits = [];
-    if (p.team) bits.push('team ' + p.team);
+    bits.push(p.team ? 'team ' + p.team : 'no team');
     if (p.default_view) bits.push(p.default_view + ' view');
     if (p.privacy) bits.push(p.privacy);
     if (p.created) bits.push('created ' + p.created);
@@ -600,7 +610,7 @@ function toMarkdown(r) {
     L.push(bits.join(' · '), '');
     if (p.tasks) {
       const t = p.tasks;
-      L.push('Tasks: ' + t.total + ' (' + t.open + ' open, ' + t.done + ' done' + (t.overdue_open ? ', ' + t.overdue_open + ' overdue' : '') + '). Assigned ' + pct(t.assigned, t.total) + ', due date ' + pct(t.with_due_date, t.total) + ', start date ' + pct(t.with_start_date, t.total) + '. Milestones ' + t.milestones + ', approvals ' + t.approvals + ', with dependencies ' + t.with_dependencies + ', in several projects ' + t.in_several_projects + ', tagged ' + t.tagged + '.' + (t.subtasks_total != null ? ' Subtasks ' + t.subtasks_total + ' under ' + t.with_subtasks + ' tasks, up to ' + t.deepest_subtask_level + ' levels deep.' : ''), '');
+      L.push('Tasks: ' + t.total + ' (' + t.open + ' open, ' + t.done + ' done' + (t.overdue_open ? ', ' + t.overdue_open + ' overdue' : '') + '). Assigned ' + pct(t.assigned, t.total) + ', due date ' + pct(t.with_due_date, t.total) + ', start date ' + pct(t.with_start_date, t.total) + '. Milestones ' + t.milestones + ', approvals ' + t.approvals + ', with dependencies ' + t.with_dependencies + ', in several projects ' + t.in_several_projects + ', tagged ' + t.tagged + '.' + (t.subtasks_total ? ' Subtasks ' + t.subtasks_total + ' under ' + t.with_subtasks + ' tasks, up to ' + t.deepest_subtask_level + ' levels deep.' : ''), '');
     }
     if (p.sections.length) {
       L.push('| # | Section | Open | Done |', '|---|---|---|---|');
