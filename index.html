@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- This page may only talk to Asana's API. The browser enforces this rule. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://app.asana.com; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Asana structure report</title>
+<style>
+  :root { --ink:#1d2330; --muted:#5d6577; --line:#dde1e8; --bg:#f6f7f9; --card:#fff; --accent:#2f5bd3; --warn:#a15c00; --warnbg:#fff4e0; --ok:#1e7a46; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 18px; margin: 0 0 12px; }
+  h3 { font-size: 15px; margin: 18px 0 8px; }
+  p { margin: 0 0 10px; }
+  .sub { color: var(--muted); margin-bottom: 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; margin-bottom: 18px; }
+  .step { display:inline-block; font-size:12px; font-weight:600; color:var(--accent); text-transform:uppercase; letter-spacing:.04em; margin-bottom:4px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; }
+  label { display:block; font-weight:600; margin: 10px 0 4px; }
+  input[type=password], input[type=text], select { font: inherit; padding: 8px 10px; border:1px solid var(--line); border-radius: 6px; width: 100%; max-width: 520px; background:#fff; }
+  .check { font-weight: 400; display:flex; gap:8px; align-items:flex-start; margin: 6px 0; }
+  .check input { margin-top: 4px; }
+  button { font: inherit; font-weight: 600; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color:#fff; cursor:pointer; }
+  button.secondary { background:#fff; color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top: 14px; }
+  .hidden { display:none !important; }
+  .banner { padding: 10px 14px; border-radius: 8px; margin-bottom: 18px; }
+  .banner.demo { background:#eef3ff; border:1px solid #c9d6fb; }
+  .banner.err { background:#fdecec; border:1px solid #f2c0c0; }
+  ul.tight { margin: 4px 0 10px; padding-left: 20px; }
+  #log { font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; background:#0f1420; color:#cfd6e6; border-radius:8px; padding:10px 12px; height: 180px; overflow:auto; white-space: pre-wrap; }
+  progress { width:100%; height: 10px; }
+  table { border-collapse: collapse; width:100%; font-size: 13px; }
+  th, td { text-align:left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight:600; color: var(--muted); }
+  td select { width:auto; padding: 3px 6px; font-size: 13px; }
+  tr.flag td { background: var(--warnbg); }
+  .pill { display:inline-block; font-size:11px; font-weight:600; padding: 1px 7px; border-radius: 10px; background: var(--warnbg); color: var(--warn); margin-left: 6px; }
+  .kindhead { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top: 18px; }
+  .kindhead h3 { margin: 0; }
+  .kindhead .bulk button { padding: 3px 10px; font-size: 12px; }
+  textarea { width:100%; height: 420px; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; border:1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .tabs button { border-radius: 6px 6px 0 0; }
+  .tabs button.active { background: var(--accent); color:#fff; }
+  .tabs button:not(.active) { background:#fff; color:var(--accent); }
+  .scroll { max-height: 460px; overflow:auto; border:1px solid var(--line); border-radius: 8px; }
+  code { font-size: 13px; background: #eef0f4; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Asana structure report</h1>
+  <p class="sub">This page looks at how your Asana is set up (teams, projects, sections, fields, templates) and writes a report about that setup. It runs entirely in this browser tab and sends nothing anywhere except to Asana itself. You read the report before deciding to share it.</p>
+
+  <div id="demoBanner" class="banner demo hidden"><strong>Demo mode.</strong> This uses made-up sample data and never contacts Asana. Remove <code>?demo</code> from the address to run it for real.</div>
+  <div id="errBanner" class="banner err hidden"></div>
+
+  <section class="card" id="s1">
+    <div class="step">Step 1</div>
+    <h2>Connect to Asana</h2>
+    <p>You need a personal access token. In Asana, open the <strong>developer console</strong> (profile photo, Settings, Apps, "Manage developer apps"), choose <strong>Create new token</strong>, give it any name, and copy it. When you're done here, delete the token in the same place.</p>
+    <p class="small muted">The token stays in this tab's memory only. It is not saved, not sent anywhere except Asana, and is cleared when the scan ends or you close the tab. This page only reads; it never changes anything in Asana.</p>
+    <label for="token">Personal access token</label>
+    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste token here">
+    <div class="row"><button id="connectBtn">Connect</button><span id="connectMsg" class="muted small"></span></div>
+    <div id="wsPick" class="hidden">
+      <label for="workspace">Workspace</label>
+      <select id="workspace"></select>
+    </div>
+  </section>
+
+  <section class="card hidden" id="s2">
+    <div class="step">Step 2</div>
+    <h2>Scan the setup</h2>
+    <label class="check"><input type="checkbox" id="optArchived" checked> <span>Include archived projects</span></label>
+    <label class="check"><input type="checkbox" id="optTasks" checked> <span>Count tasks in each project (numbers only: how many are open, done, assigned, dated; never their names or contents)</span></label>
+    <label class="check"><input type="checkbox" id="optSubtasks" checked> <span>Look at subtasks to see how deep they go (slower on big workspaces)</span></label>
+    <div class="row"><button id="scanBtn">Start scan</button><button id="cancelBtn" class="secondary hidden">Stop</button></div>
+    <div id="progressWrap" class="hidden" style="margin-top:14px">
+      <progress id="progress" value="0" max="1"></progress>
+      <p id="progressText" class="small muted" style="margin-top:6px"></p>
+      <div id="log"></div>
+    </div>
+  </section>
+
+  <section class="card hidden" id="s3">
+    <div class="step">Step 3</div>
+    <h2>Choose which names appear in the report</h2>
+    <p>The report never includes task names, notes, comments, attachments, people's names or emails. It does include the <em>names</em> of things like projects, sections and fields, because those describe the setup. Any of them could contain a client's name, so review this list.</p>
+    <ul class="tight small">
+      <li><strong>Show</strong> keeps the name as it is.</li>
+      <li><strong>Code</strong> swaps it for a neutral label like "Section S12".</li>
+      <li><strong>Hide</strong> drops it entirely.</li>
+    </ul>
+    <p class="small">Project names are set to <strong>Code</strong> by default. Rows marked <span class="pill">check</span> share a word with a project name, so they may name a client.</p>
+    <div class="row" style="margin-top:4px"><input type="text" id="nameFilter" placeholder="Filter names" style="max-width:280px"><label class="check" style="margin:0"><input type="checkbox" id="onlyFlagged"> <span>Only show rows marked check</span></label></div>
+    <div id="nameTables"></div>
+    <div class="row"><button id="toPreviewBtn">Preview report</button></div>
+  </section>
+
+  <section class="card hidden" id="s4">
+    <div class="step">Step 4</div>
+    <h2>Read the report, then save it</h2>
+    <p>This is exactly what will be in the files. Nothing has been sent anywhere. Save both files, read them if you like, and send them to Seth.</p>
+    <div class="tabs row" style="margin-top:4px;gap:4px"><button id="tabMd" class="active">Readable summary</button><button id="tabJson">Full data (JSON)</button></div>
+    <textarea id="preview" readonly></textarea>
+    <div class="row">
+      <button id="dlBoth">Save both files</button>
+      <button id="dlMd" class="secondary">Save summary (.md)</button>
+      <button id="dlJson" class="secondary">Save data (.json)</button>
+      <button id="backNames" class="secondary">Back to names</button>
+    </div>
+    <p class="small muted" style="margin-top:12px">Reminder: delete the token in Asana's developer console now that the scan is finished.</p>
+  </section>
+</main>
+
+<script>
+"use strict";
+(function () {
+const VERSION = '1.0.0';
+const API = 'https://app.asana.com/api/1.0';
+const DEMO = new URLSearchParams(location.search).has('demo');
+const CONCURRENCY = 4;
+const MAX_SUBTASK_DEPTH = 6;
+const $ = (id) => document.getElementById(id);
+
+let token = null;
+let cancelled = false;
+let model = null;      // structure collected by the scan
+let names = null;      // registry: key -> {kind, raw, mode, code, flagged}
+let previewTab = 'md';
+
+// ---------------------------------------------------------------- API layer
+class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+async function apiGet(path, params) {
+  if (cancelled) throw new ApiError(0, 'cancelled');
+  const qs = new URLSearchParams(params || {}).toString();
+  const url = API + path + (qs ? '?' + qs : '');
+  if (DEMO) return Demo.handle(path, params || {});
+  for (let attempt = 0; attempt < 6; attempt++) {
+    let res;
+    try {
+      res = await fetch(url, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' });
+    } catch (e) {
+      if (attempt < 3) { await sleep(1000 * (attempt + 1)); continue; }
+      throw new ApiError(0, 'network error');
+    }
+    if (res.status === 429) {
+      const wait = Number(res.headers.get('Retry-After')) || 10;
+      log('Asana asked us to slow down; waiting ' + wait + 's');
+      await sleep(wait * 1000 + 250);
+      continue;
+    }
+    if (res.status >= 500) { await sleep(1500 * (attempt + 1)); continue; }
+    let body = null;
+    try { body = await res.json(); } catch (e) { body = null; }
+    if (!res.ok) {
+      const msg = body && body.errors && body.errors[0] && body.errors[0].message || res.statusText;
+      throw new ApiError(res.status, msg);
+    }
+    return body;
+  }
+  throw new ApiError(429, 'gave up after repeated retries');
+}
+
+async function getAll(path, params) {
+  const out = [];
+  let offset = null;
+  for (;;) {
+    const p = Object.assign({ limit: 100 }, params || {});
+    if (offset) p.offset = offset;
+    const body = await apiGet(path, p);
+    if (Array.isArray(body.data)) out.push(...body.data); else if (body.data) out.push(body.data);
+    if (body.next_page && body.next_page.offset) offset = body.next_page.offset; else break;
+  }
+  return out;
+}
+
+// Try rich fields first; if Asana rejects a field name (400), fall back to a minimal set.
+async function getAllFlex(path, params, richFields, basicFields) {
+  try { return await getAll(path, Object.assign({}, params, { opt_fields: richFields })); }
+  catch (e) {
+    if (e.status === 400 && basicFields) return await getAll(path, Object.assign({}, params, { opt_fields: basicFields }));
+    throw e;
+  }
+}
+
+function reason(e) {
+  if (e.status === 402) return 'not included in this Asana plan';
+  if (e.status === 403) return 'this account does not have access';
+  if (e.status === 404) return 'not found or not visible to this account';
+  if (e.status === 400) return 'Asana rejected the request (' + e.message + ')';
+  if (e.message === 'cancelled') return 'scan stopped';
+  return (e.status ? 'HTTP ' + e.status + ': ' : '') + e.message;
+}
+
+async function pool(items, n, fn) {
+  let i = 0;
+  const workers = Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length && !cancelled) { const idx = i++; await fn(items[idx], idx); }
+  });
+  await Promise.all(workers);
+}
+
+// ---------------------------------------------------------------- name registry
+// Every human-written name goes through here so it can be shown, coded or hidden.
+const KINDS = [
+  ['workspace', 'Workspace', 'Workspace', 'show'],
+  ['team', 'Teams', 'Team T', 'show'],
+  ['project', 'Projects', 'Project P', 'code'],
+  ['section', 'Sections', 'Section S', 'show'],
+  ['field', 'Custom fields', 'Field F', 'show'],
+  ['option', 'Custom field options', 'Option O', 'show'],
+  ['tag', 'Tags', 'Tag G', 'code'],
+  ['ptemplate', 'Project templates', 'Template PT', 'show'],
+  ['ttemplate', 'Task templates', 'Task template TT', 'show'],
+  ['portfolio', 'Portfolios', 'Portfolio PF', 'show'],
+  ['goal', 'Goals', 'Goal GL', 'code'],
+  ['status', 'Custom type statuses', 'Status ST', 'show'],
+];
+const KIND = Object.fromEntries(KINDS.map(k => [k[0], { label: k[1], prefix: k[2], def: k[3] }]));
+
+function nm(kind, raw) {
+  raw = (raw == null ? '' : String(raw)).trim();
+  if (!raw) return null;
+  const key = kind + '\u0000' + raw;
+  if (!names.has(key)) names.set(key, { key, kind, raw, mode: KIND[kind].def, code: null, flagged: false, uses: 0 });
+  names.get(key).uses++;
+  return { $n: key };
+}
+
+function assignCodes() {
+  const counters = {};
+  const templateNames = [...names.values()].filter(n => n.kind === 'ptemplate').map(n => n.raw).sort((a, b) => b.length - a.length);
+  const perTemplate = {};
+  const sorted = [...names.values()].sort((a, b) => a.raw.localeCompare(b.raw));
+  for (const n of sorted) {
+    if (n.kind === 'project') {
+      // Keep the template part of a project name when it matches a template, e.g. "Planning Roadmap #3".
+      const t = templateNames.find(t => n.raw.toLowerCase().includes(t.toLowerCase()));
+      if (t) { perTemplate[t] = (perTemplate[t] || 0) + 1; n.code = t + ' #' + perTemplate[t]; continue; }
+    }
+    counters[n.kind] = (counters[n.kind] || 0) + 1;
+    n.code = KIND[n.kind].prefix + counters[n.kind];
+  }
+}
+
+// Flag names that share an unusual word with a project name (possible client names).
+function flagNames() {
+  const words = (s) => (s.toLowerCase().match(/[a-zÀ-ɏ][a-zÀ-ɏ'\-]{2,}/g) || []);
+  const common = new Set(['the','and','for','with','new','old','plan','planning','project','projects','roadmap','app','application','review','team','client','clients','household','family','case','annuity','life','insurance','policy','account','accounts','task','tasks','template','copy','of','to','in','on','step','phase','done','open','closed','complete','completed','pending','approved','submitted','status','notes','meeting','follow','up','onboarding','service','trust','estate','ira','roth','rollover','transfer','eagle','sales','ops','operations','admin']);
+  const templateWords = new Set();
+  for (const n of names.values()) if (n.kind === 'ptemplate') words(n.raw).forEach(w => templateWords.add(w));
+  const projectWordCount = new Map();
+  for (const n of names.values()) if (n.kind === 'project') new Set(words(n.raw)).forEach(w => projectWordCount.set(w, (projectWordCount.get(w) || 0) + 1));
+  const projects = [...names.values()].filter(n => n.kind === 'project').length;
+  const rare = new Set();
+  for (const [w, c] of projectWordCount) if (!common.has(w) && !templateWords.has(w) && (c <= 2 || c <= projects * 0.05)) rare.add(w);
+  for (const n of names.values()) {
+    n.flagged = false;
+    if (n.kind === 'project' || n.kind === 'ptemplate') continue;
+    if (words(n.raw).some(w => rare.has(w))) { n.flagged = true; if (n.mode === 'show') n.mode = 'code'; }
+  }
+}
+
+function resolveName(key) {
+  const n = names.get(key);
+  if (!n) return '[unknown]';
+  if (n.mode === 'show') return n.raw;
+  if (n.mode === 'code') return n.code;
+  return '[hidden]';
+}
+
+function exportModel() {
+  return JSON.parse(JSON.stringify(model, (k, v) => (v && typeof v === 'object' && '$n' in v) ? resolveName(v.$n) : v));
+}
+
+// ---------------------------------------------------------------- scan
+const today = new Date().toISOString().slice(0, 10);
+const month = (iso) => iso ? String(iso).slice(0, 7) : null;
+let progressDone = 0, progressTotal = 1;
+function log(msg) { const el = $('log'); el.textContent += msg + '\n'; el.scrollTop = el.scrollHeight; }
+function tick(text) { progressDone++; $('progress').value = progressDone; $('progress').max = progressTotal; if (text) $('progressText').textContent = text; }
+
+async function scan(wsGid, opts) {
+  names = new Map();
+  const unavailable = [];
+  const miss = (what, e) => { unavailable.push({ what, reason: reason(e) }); log('  - ' + what + ': ' + reason(e)); };
+  const m = {
+    report: 'Asana structure report', tool_version: VERSION, generated_on: today,
+    scope: { include_archived: opts.archived, counted_tasks: opts.tasks, looked_at_subtasks: opts.subtasks, demo_data: DEMO },
+    visibility_note: 'Asana only shows what the person who ran this can see. Private projects or teams they are not part of are missing.',
+    workspace: null, users: null, teams: [], custom_fields: [], tags: [], project_templates: [], portfolios: [], goals: [], custom_types: [],
+    projects: [], section_patterns: [], unavailable,
+    not_visible_to_api: ['Rules / automations', 'Forms', 'Saved views, filters and dashboards', 'Contents (sections and tasks) of project templates', 'Installed integrations', 'Notification settings'],
+  };
+
+  log('Reading workspace');
+  const ws = (await apiGet('/workspaces/' + wsGid, { opt_fields: 'name,is_organization' })).data;
+  m.workspace = { name: nm('workspace', ws.name), is_organization: !!ws.is_organization };
+
+  // Users: counts by role only.
+  try {
+    const mems = await getAllFlex('/workspaces/' + wsGid + '/workspace_memberships', {}, 'is_admin,is_guest,is_active', null);
+    m.users = { total: mems.length, active: mems.filter(x => x.is_active !== false).length, admins: mems.filter(x => x.is_admin).length, guests: mems.filter(x => x.is_guest).length };
+  } catch (e) {
+    try { const us = await getAll('/workspaces/' + wsGid + '/users', { opt_fields: 'gid' }); m.users = { total: us.length, note: 'role breakdown not available' }; miss('User roles', e); }
+    catch (e2) { miss('Users', e2); }
+  }
+
+  // Teams
+  const teamRef = new Map();
+  if (ws.is_organization) {
+    log('Reading teams');
+    try {
+      const teams = await getAllFlex('/workspaces/' + wsGid + '/teams', {}, 'name,visibility', 'name');
+      for (const [i, t] of teams.entries()) {
+        const id = 'T' + (i + 1);
+        teamRef.set(t.gid, id);
+        const rec = { id, name: nm('team', t.name), visibility: t.visibility || null, members: null, projects: 0 };
+        try { rec.members = (await getAll('/teams/' + t.gid + '/team_memberships', { opt_fields: 'gid' })).length; } catch (e) { /* member counts need team access */ }
+        m.teams.push(rec);
+      }
+    } catch (e) { miss('Teams', e); }
+  }
+
+  // Custom fields (definitions)
+  log('Reading custom fields');
+  const fieldRef = new Map();
+  const cfRich = 'name,resource_subtype,representation_type,format,precision,currency_code,is_global_to_workspace,is_formula_field,enum_options.name,enum_options.enabled,enum_options.color,asana_created_field';
+  const cfBasic = 'name,resource_subtype,enum_options.name,enum_options.enabled';
+  const addField = (f) => {
+    if (fieldRef.has(f.gid)) return fieldRef.get(f.gid);
+    const id = 'F' + (fieldRef.size + 1);
+    fieldRef.set(f.gid, id);
+    m.custom_fields.push({
+      id, name: nm('field', f.name), type: f.resource_subtype || f.type || null, shown_as: f.representation_type || null,
+      format: f.format || null, precision: f.precision ?? null, currency: f.currency_code || null,
+      library_field: f.is_global_to_workspace ?? null, formula: f.is_formula_field ?? null, made_by_asana: f.asana_created_field || null,
+      options: (f.enum_options || []).map(o => ({ name: nm('option', o.name), enabled: o.enabled !== false, color: o.color || null })),
+      used_in_projects: 0,
+    });
+    return id;
+  };
+  try { (await getAllFlex('/workspaces/' + wsGid + '/custom_fields', {}, cfRich, cfBasic)).forEach(addField); }
+  catch (e) { miss('Workspace custom field list', e); }
+
+  // Tags
+  log('Reading tags');
+  const tagRef = new Map();
+  try {
+    const tags = await getAllFlex('/workspaces/' + wsGid + '/tags', {}, 'name,color', 'name');
+    tags.forEach((t, i) => { tagRef.set(t.gid, i); m.tags.push({ name: nm('tag', t.name), color: t.color || null, tasks_using: 0 }); });
+  } catch (e) { miss('Tags', e); }
+
+  // Project templates
+  log('Reading project templates');
+  try {
+    let pts = [];
+    try { pts = await getAllFlex('/project_templates', { workspace: wsGid }, 'name,team.gid,public,color,requested_dates.name,requested_roles.name', 'name,team.gid,public'); }
+    catch (e) {
+      if (!m.teams.length) throw e;
+      for (const [tg] of teamRef) pts.push(...await getAllFlex('/project_templates', { team: tg }, 'name,team.gid,public,color,requested_dates.name,requested_roles.name', 'name,team.gid,public'));
+    }
+    for (const t of pts) m.project_templates.push({
+      name: nm('ptemplate', t.name), team: t.team ? teamRef.get(t.team.gid) || null : null, public: t.public ?? null, color: t.color || null,
+      requested_dates: (t.requested_dates || []).map(d => d.name).filter(Boolean),
+      requested_roles: (t.requested_roles || []).map(r => r.name).filter(Boolean),
+    });
+  } catch (e) { miss('Project templates', e); }
+
+  // Portfolios (only ones owned by this user are listable)
+  try {
+    const pfs = await getAllFlex('/portfolios', { workspace: wsGid, owner: 'me' }, 'name,color,public', 'name');
+    for (const p of pfs) {
+      const rec = { name: nm('portfolio', p.name), public: p.public ?? null, items: null };
+      try { rec.items = (await getAll('/portfolios/' + p.gid + '/items', { opt_fields: 'resource_type' })).length; } catch (e) { /* ignore */ }
+      m.portfolios.push(rec);
+    }
+  } catch (e) { miss('Portfolios', e); }
+
+  // Goals
+  try {
+    const goals = await getAllFlex('/goals', { workspace: wsGid }, 'name,status,is_workspace_level,time_period.display_name', 'name');
+    for (const g of goals) m.goals.push({ name: nm('goal', g.name), status: g.status || null, workspace_level: g.is_workspace_level ?? null, period: g.time_period ? g.time_period.display_name : null });
+  } catch (e) { miss('Goals', e); }
+
+  // Projects
+  log('Listing projects');
+  const projRich = 'name,archived,privacy_setting,default_view,color,icon,team.gid,created_at,modified_at,start_on,due_on,completed';
+  const projBasic = 'name,archived,team.gid,created_at,modified_at';
+  let projects = await getAllFlex('/projects', { workspace: wsGid, archived: 'false' }, projRich, projBasic);
+  if (opts.archived) {
+    try { projects = projects.concat(await getAllFlex('/projects', { workspace: wsGid, archived: 'true' }, projRich, projBasic)); }
+    catch (e) { miss('Archived projects', e); }
+  }
+  log('Found ' + projects.length + ' projects');
+  progressTotal = projects.length; progressDone = 0;
+  $('progress').max = progressTotal;
+
+  const customTypeSeen = new Map();
+  const results = new Array(projects.length);
+  await pool(projects, CONCURRENCY, async (p, idx) => {
+    results[idx] = await scanProject(p, idx, opts, { fieldRef, addField, tagRef, teamRef, customTypeSeen, miss, m });
+    tick('Project ' + progressDone + ' of ' + progressTotal);
+  });
+  if (cancelled) throw new ApiError(0, 'cancelled');
+  m.projects = results.filter(Boolean);
+
+  for (const t of m.teams) t.projects = m.projects.filter(p => p.team === t.id).length;
+  for (const f of m.custom_fields) f.used_in_projects = m.projects.filter(p => p.fields.some(x => x.field === f.id)).length;
+  m.custom_types = [...customTypeSeen.values()];
+
+  // Section patterns: projects with identical section lists were probably made from the same template.
+  const groups = new Map();
+  for (const p of m.projects) {
+    if (!p.sections.length) continue;
+    const sig = p.sections.map(s => names.get(s.name.$n).raw.toLowerCase()).join('|');
+    if (!groups.has(sig)) groups.set(sig, []);
+    groups.get(sig).push(p);
+  }
+  const multi = [...groups.values()].filter(g => g.length >= 2).sort((a, b) => b.length - a.length);
+  multi.forEach((g, i) => {
+    const label = 'Pattern ' + String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : '');
+    g.forEach(p => { p.section_pattern = label; });
+    m.section_patterns.push({ pattern: label, projects: g.length, active_projects: g.filter(p => !p.archived).length, sections: g[0].sections.map(s => s.name), project_codes: g.map(p => p.name) });
+  });
+
+  m.totals = {
+    projects: m.projects.length, active_projects: m.projects.filter(p => !p.archived).length,
+    sections: m.projects.reduce((a, p) => a + p.sections.length, 0),
+    tasks: opts.tasks ? m.projects.reduce((a, p) => a + (p.tasks ? p.tasks.total : 0), 0) : null,
+    custom_fields: m.custom_fields.length, tags: m.tags.length, project_templates: m.project_templates.length,
+  };
+  return m;
+}
+
+async function scanProject(p, idx, opts, ctx) {
+  const { fieldRef, addField, tagRef, teamRef, customTypeSeen, miss } = ctx;
+  const rec = {
+    name: nm('project', p.name), archived: !!p.archived, team: p.team ? teamRef.get(p.team.gid) || null : null,
+    privacy: p.privacy_setting || null, default_view: p.default_view || null, color: p.color || null, icon: p.icon || null,
+    created: month(p.created_at), last_modified: month(p.modified_at), has_start_date: !!p.start_on, has_due_date: !!p.due_on, marked_complete: p.completed ?? null,
+    section_pattern: null, members: null, sections: [], fields: [], tasks: null, task_templates: [],
+  };
+  const label = 'project ' + (idx + 1);
+  try {
+    // Sections
+    const secs = await getAll('/projects/' + p.gid + '/sections', { opt_fields: 'name' });
+    const secIndex = new Map();
+    secs.forEach((s, i) => { secIndex.set(s.gid, i); rec.sections.push({ name: nm('section', s.name), open_tasks: null, done_tasks: null }); });
+
+    // Custom fields on this project
+    try {
+      const cfs = await getAllFlex('/projects/' + p.gid + '/custom_field_settings', {},
+        'is_important,custom_field.' + ['name','resource_subtype','representation_type','format','precision','currency_code','is_global_to_workspace','is_formula_field','enum_options.name','enum_options.enabled','enum_options.color','asana_created_field'].join(',custom_field.'),
+        'is_important,custom_field.name,custom_field.resource_subtype,custom_field.enum_options.name,custom_field.enum_options.enabled');
+      for (const s of cfs) if (s.custom_field) rec.fields.push({ field: addField(s.custom_field), shown_in_list: !!s.is_important, filled_in_pct: null, _gid: s.custom_field.gid });
+    } catch (e) { miss('Custom fields for ' + label, e); }
+
+    // Members (count and access level only)
+    try {
+      const mem = await getAllFlex('/memberships', { parent: p.gid }, 'access_level', 'gid');
+      const by = {};
+      mem.forEach(x => { const k = x.access_level || 'member'; by[k] = (by[k] || 0) + 1; });
+      rec.members = { total: mem.length, by_access: by };
+    } catch (e) { /* not critical */ }
+
+    // Task templates
+    try {
+      const tts = await getAllFlex('/task_templates', { project: p.gid }, 'name,template.resource_subtype,template.relative_due_on,template.subtasks', 'name');
+      for (const t of tts) rec.task_templates.push({ name: nm('ttemplate', t.name), kind: t.template ? t.template.resource_subtype || null : null, relative_due_days: t.template ? t.template.relative_due_on ?? null : null, subtasks: t.template && Array.isArray(t.template.subtasks) ? t.template.subtasks.length : null });
+    } catch (e) { if (e.status !== 402 && e.status !== 403) miss('Task templates for ' + label, e); }
+
+    // Tasks: counts only. Values are read in memory to count, never stored.
+    if (opts.tasks) {
+      const taskFieldsRich = 'completed,resource_subtype,approval_status,assignee.gid,due_on,due_at,start_on,num_subtasks,memberships.project.gid,memberships.section.gid,tags.gid,dependencies.gid,custom_fields.gid,custom_fields.display_value,custom_type.name,custom_type_status_option.name';
+      const taskFieldsBasic = 'completed,resource_subtype,assignee.gid,due_on,due_at,num_subtasks,memberships.project.gid,memberships.section.gid,tags.gid,custom_fields.gid,custom_fields.display_value';
+      const tasks = await getAllFlex('/projects/' + p.gid + '/tasks', {}, taskFieldsRich, taskFieldsBasic);
+      const t = { total: tasks.length, open: 0, done: 0, milestones: 0, approvals: 0, assigned: 0, with_due_date: 0, with_start_date: 0, overdue_open: 0, with_dependencies: 0, in_several_projects: 0, tagged: 0, with_subtasks: 0, subtasks_total: null, deepest_subtask_level: null, not_in_a_section: 0 };
+      const fieldFilled = new Map();
+      rec.sections.forEach(s => { s.open_tasks = 0; s.done_tasks = 0; });
+      for (const k of tasks) {
+        k.completed ? t.done++ : t.open++;
+        if (k.resource_subtype === 'milestone') t.milestones++;
+        if (k.resource_subtype === 'approval') t.approvals++;
+        if (k.assignee) t.assigned++;
+        const due = k.due_on || (k.due_at ? k.due_at.slice(0, 10) : null);
+        if (due) t.with_due_date++;
+        if (k.start_on) t.with_start_date++;
+        if (due && !k.completed && due < today) t.overdue_open++;
+        if (k.dependencies && k.dependencies.length) t.with_dependencies++;
+        if (k.memberships && k.memberships.length > 1) t.in_several_projects++;
+        if (k.tags && k.tags.length) { t.tagged++; k.tags.forEach(g => { const i = tagRef.get(g.gid); if (i != null) ctx.m.tags[i].tasks_using++; }); }
+        if (k.num_subtasks) t.with_subtasks++;
+        const mem = (k.memberships || []).find(x => x.project && x.project.gid === p.gid);
+        const si = mem && mem.section ? secIndex.get(mem.section.gid) : undefined;
+        if (si === undefined) t.not_in_a_section++; else k.completed ? rec.sections[si].done_tasks++ : rec.sections[si].open_tasks++;
+        for (const cf of (k.custom_fields || [])) if (cf.display_value != null && String(cf.display_value).trim() !== '') fieldFilled.set(cf.gid, (fieldFilled.get(cf.gid) || 0) + 1);
+        if (k.custom_type && k.custom_type.name) {
+          const key = k.custom_type.name;
+          if (!customTypeSeen.has(key)) customTypeSeen.set(key, { name: nm('status', key), statuses_seen: [], tasks: 0 });
+          const ct = customTypeSeen.get(key); ct.tasks++;
+          const st = k.custom_type_status_option && k.custom_type_status_option.name;
+          if (st && !ct.statuses_seen.some(s => s.$n === 'status\u0000' + st)) ct.statuses_seen.push(nm('status', st));
+        }
+      }
+      for (const f of rec.fields) f.filled_in_pct = tasks.length ? Math.round(100 * (fieldFilled.get(f._gid) || 0) / tasks.length) : null;
+      if (opts.subtasks) {
+        let total = 0, deepest = 0;
+        const walk = async (gid, depth) => {
+          if (depth > MAX_SUBTASK_DEPTH || cancelled) return;
+          const subs = await getAll('/tasks/' + gid + '/subtasks', { opt_fields: 'num_subtasks' });
+          total += subs.length; if (subs.length) deepest = Math.max(deepest, depth);
+          for (const s of subs) if (s.num_subtasks) await walk(s.gid, depth + 1);
+        };
+        try { for (const k of tasks) if (k.num_subtasks) await walk(k.gid, 1); t.subtasks_total = total; t.deepest_subtask_level = deepest; }
+        catch (e) { miss('Subtasks for ' + label, e); }
+      }
+      rec.tasks = t;
+    }
+  } catch (e) {
+    if (e.message === 'cancelled') throw e;
+    miss('Details for ' + label, e);
+  }
+  rec.fields.forEach(f => delete f._gid);
+  return rec;
+}
+
+// ---------------------------------------------------------------- report rendering
+function toMarkdown(r) {
+  const L = [];
+  const pct = (a, b) => b ? Math.round(100 * a / b) + '%' : 'n/a';
+  const esc = (s) => s == null ? '' : String(s).replace(/\|/g, '\\|');
+  L.push('# Asana structure report', '');
+  L.push('Generated ' + r.generated_on + ' by tool version ' + r.tool_version + (r.scope.demo_data ? ' (DEMO DATA)' : '') + '.', '');
+  L.push('> ' + r.visibility_note, '');
+  L.push('## Overview', '');
+  L.push('- Workspace: ' + r.workspace.name + (r.workspace.is_organization ? ' (organization with teams)' : ' (workspace without teams)'));
+  if (r.users) L.push('- Users: ' + r.users.total + (r.users.admins != null ? ' (' + r.users.admins + ' admins, ' + r.users.guests + ' guests, ' + r.users.active + ' active)' : ''));
+  L.push('- Teams: ' + r.teams.length + '; projects: ' + r.totals.projects + ' (' + r.totals.active_projects + ' active); sections: ' + r.totals.sections + (r.totals.tasks != null ? '; tasks: ' + r.totals.tasks : ''));
+  L.push('- Custom fields: ' + r.totals.custom_fields + '; tags: ' + r.totals.tags + '; project templates: ' + r.totals.project_templates + '; portfolios: ' + r.portfolios.length + '; goals: ' + r.goals.length, '');
+
+  if (r.teams.length) {
+    L.push('## Teams', '', '| Team | Visibility | Members | Projects |', '|---|---|---|---|');
+    r.teams.forEach(t => L.push('| ' + esc(t.name) + ' | ' + (t.visibility || '') + ' | ' + (t.members ?? '') + ' | ' + t.projects + ' |'));
+    L.push('');
+  }
+  if (r.project_templates.length) {
+    L.push('## Project templates', '');
+    r.project_templates.forEach(t => L.push('- ' + t.name + (t.requested_dates.length ? '; asks for dates: ' + t.requested_dates.join(', ') : '') + (t.requested_roles.length ? '; asks for roles: ' + t.requested_roles.join(', ') : '')));
+    L.push('');
+  }
+  if (r.section_patterns.length) {
+    L.push('## Repeated project layouts', '', 'Projects with the same list of sections, which usually means they were created from the same template.', '');
+    r.section_patterns.forEach(g => {
+      L.push('### ' + g.pattern + ': ' + g.projects + ' projects (' + g.active_projects + ' active)', '');
+      g.sections.forEach((s, i) => L.push((i + 1) + '. ' + s));
+      L.push('', 'Projects: ' + g.project_codes.slice().sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })).join(', '), '');
+    });
+  }
+  if (r.custom_fields.length) {
+    L.push('## Custom fields', '', '| Id | Field | Type | Library field | Used in projects | Options |', '|---|---|---|---|---|---|');
+    r.custom_fields.forEach(f => L.push('| ' + f.id + ' | ' + esc(f.name) + ' | ' + (f.shown_as || f.type || '') + (f.format && f.format !== 'none' ? ' (' + f.format + ')' : '') + ' | ' + (f.library_field == null ? '' : f.library_field ? 'yes' : 'no') + ' | ' + f.used_in_projects + ' | ' + esc(f.options.map(o => o.name + (o.enabled ? '' : ' (disabled)')).join(', ')) + ' |'));
+    L.push('');
+  }
+  if (r.tags.length) {
+    L.push('## Tags', '');
+    r.tags.slice().sort((a, b) => b.tasks_using - a.tasks_using).forEach(t => L.push('- ' + t.name + ': ' + t.tasks_using + ' tasks'));
+    L.push('');
+  }
+  if (r.custom_types.length) {
+    L.push('## Custom types', '');
+    r.custom_types.forEach(c => L.push('- ' + c.name + ': ' + c.tasks + ' tasks; statuses seen: ' + c.statuses_seen.join(', ')));
+    L.push('');
+  }
+  if (r.portfolios.length) { L.push('## Portfolios', ''); r.portfolios.forEach(p => L.push('- ' + p.name + (p.items != null ? ': ' + p.items + ' items' : ''))); L.push(''); }
+  if (r.goals.length) { L.push('## Goals', ''); r.goals.forEach(g => L.push('- ' + g.name + (g.period ? ' (' + g.period + ')' : '') + (g.status ? ': ' + g.status : ''))); L.push(''); }
+
+  L.push('## Projects', '');
+  const fieldName = Object.fromEntries(r.custom_fields.map(f => [f.id, f.name]));
+  r.projects.forEach(p => {
+    L.push('### ' + p.name + (p.archived ? ' (archived)' : ''), '');
+    const bits = [];
+    if (p.team) bits.push('team ' + p.team);
+    if (p.default_view) bits.push(p.default_view + ' view');
+    if (p.privacy) bits.push(p.privacy);
+    if (p.created) bits.push('created ' + p.created);
+    if (p.last_modified) bits.push('last changed ' + p.last_modified);
+    if (p.section_pattern) bits.push('layout ' + p.section_pattern);
+    if (p.members) bits.push(p.members.total + ' members');
+    L.push(bits.join(' · '), '');
+    if (p.tasks) {
+      const t = p.tasks;
+      L.push('Tasks: ' + t.total + ' (' + t.open + ' open, ' + t.done + ' done' + (t.overdue_open ? ', ' + t.overdue_open + ' overdue' : '') + '). Assigned ' + pct(t.assigned, t.total) + ', due date ' + pct(t.with_due_date, t.total) + ', start date ' + pct(t.with_start_date, t.total) + '. Milestones ' + t.milestones + ', approvals ' + t.approvals + ', with dependencies ' + t.with_dependencies + ', in several projects ' + t.in_several_projects + ', tagged ' + t.tagged + '.' + (t.subtasks_total != null ? ' Subtasks ' + t.subtasks_total + ' under ' + t.with_subtasks + ' tasks, up to ' + t.deepest_subtask_level + ' levels deep.' : ''), '');
+    }
+    if (p.sections.length) {
+      L.push('| # | Section | Open | Done |', '|---|---|---|---|');
+      p.sections.forEach((s, i) => L.push('| ' + (i + 1) + ' | ' + esc(s.name) + ' | ' + (s.open_tasks ?? '') + ' | ' + (s.done_tasks ?? '') + ' |'));
+      L.push('');
+    }
+    if (p.fields.length) L.push('Fields: ' + p.fields.map(f => fieldName[f.field] + (f.shown_in_list ? '*' : '') + (f.filled_in_pct != null ? ' (' + f.filled_in_pct + '% filled)' : '')).join(', ') + ' (* shown in list)', '');
+    if (p.task_templates.length) L.push('Task templates: ' + p.task_templates.map(t => t.name + (t.subtasks ? ' (' + t.subtasks + ' subtasks)' : '')).join(', '), '');
+  });
+
+  L.push('## What Asana does not let this tool see', '');
+  r.not_visible_to_api.forEach(x => L.push('- ' + x));
+  if (r.unavailable.length) {
+    L.push('', '## Parts that could not be read', '');
+    r.unavailable.forEach(u => L.push('- ' + u.what + ': ' + u.reason));
+  }
+  L.push('');
+  return L.join('\n');
+}
+
+// ---------------------------------------------------------------- UI
+function showErr(msg) { const b = $('errBanner'); b.textContent = msg; b.classList.toggle('hidden', !msg); }
+function forgetToken() { token = null; $('token').value = ''; }
+
+$('connectBtn').onclick = async () => {
+  showErr('');
+  token = $('token').value.trim();
+  if (!DEMO && !token) { showErr('Paste a personal access token first.'); return; }
+  $('connectMsg').textContent = 'Checking...';
+  try {
+    const me = (await apiGet('/users/me', { opt_fields: 'workspaces.name,workspaces.is_organization' })).data;
+    const sel = $('workspace'); sel.innerHTML = '';
+    for (const w of me.workspaces || []) { const o = document.createElement('option'); o.value = w.gid; o.textContent = w.name; sel.appendChild(o); }
+    $('wsPick').classList.toggle('hidden', (me.workspaces || []).length < 2);
+    $('connectMsg').textContent = 'Connected.';
+    $('s2').classList.remove('hidden');
+  } catch (e) {
+    $('connectMsg').textContent = '';
+    showErr(e.status === 401 ? 'Asana did not accept that token. Check you copied all of it.' : 'Could not reach Asana: ' + reason(e));
+  }
+};
+
+$('scanBtn').onclick = async () => {
+  showErr(''); cancelled = false;
+  $('scanBtn').disabled = true; $('cancelBtn').classList.remove('hidden');
+  $('progressWrap').classList.remove('hidden'); $('log').textContent = '';
+  $('s3').classList.add('hidden'); $('s4').classList.add('hidden');
+  const opts = { archived: $('optArchived').checked, tasks: $('optTasks').checked, subtasks: $('optSubtasks').checked && $('optTasks').checked };
+  try {
+    model = await scan($('workspace').value, opts);
+    assignCodes(); flagNames();
+    log('Scan finished. ' + model.unavailable.length + ' parts could not be read.');
+    $('progressText').textContent = 'Done.';
+    forgetToken();
+    renderNames();
+    $('s3').classList.remove('hidden');
+    $('s3').scrollIntoView({ behavior: 'smooth' });
+  } catch (e) {
+    showErr(e.message === 'cancelled' ? 'Scan stopped.' : 'The scan stopped: ' + reason(e));
+  } finally {
+    $('scanBtn').disabled = false; $('cancelBtn').classList.add('hidden');
+  }
+};
+$('cancelBtn').onclick = () => { cancelled = true; };
+
+function renderNames() {
+  const host = $('nameTables'); host.innerHTML = '';
+  const filter = $('nameFilter').value.trim().toLowerCase();
+  const onlyFlag = $('onlyFlagged').checked;
+  for (const [kind] of KINDS) {
+    let rows = [...names.values()].filter(n => n.kind === kind);
+    if (!rows.length) continue;
+    const total = rows.length;
+    rows = rows.filter(n => (!filter || n.raw.toLowerCase().includes(filter)) && (!onlyFlag || n.flagged)).sort((a, b) => (b.flagged - a.flagged) || a.raw.localeCompare(b.raw));
+    if (!rows.length) continue;
+    const head = document.createElement('div'); head.className = 'kindhead';
+    const h = document.createElement('h3'); h.textContent = KIND[kind].label + ' (' + total + ')'; head.appendChild(h);
+    const bulk = document.createElement('div'); bulk.className = 'bulk row'; bulk.style.marginTop = '0';
+    for (const mode of ['show', 'code', 'hide']) {
+      const b = document.createElement('button'); b.className = 'secondary'; b.textContent = 'All ' + mode;
+      b.onclick = () => { names.forEach(n => { if (n.kind === kind) n.mode = mode; }); renderNames(); };
+      bulk.appendChild(b);
+    }
+    head.appendChild(bulk); host.appendChild(head);
+    const wrap = document.createElement('div'); wrap.className = 'scroll'; wrap.style.maxHeight = '300px';
+    const table = document.createElement('table');
+    table.innerHTML = '<thead><tr><th>Name in Asana</th><th>In report</th><th>Appears as</th></tr></thead>';
+    const tb = document.createElement('tbody');
+    for (const n of rows) {
+      const tr = document.createElement('tr'); if (n.flagged) tr.className = 'flag';
+      const td1 = document.createElement('td'); td1.textContent = n.raw;
+      if (n.flagged) { const pill = document.createElement('span'); pill.className = 'pill'; pill.textContent = 'check'; td1.appendChild(pill); }
+      const td2 = document.createElement('td'); const sel = document.createElement('select');
+      for (const mode of ['show', 'code', 'hide']) { const o = document.createElement('option'); o.value = mode; o.textContent = mode[0].toUpperCase() + mode.slice(1); if (n.mode === mode) o.selected = true; sel.appendChild(o); }
+      const td3 = document.createElement('td'); td3.className = 'muted';
+      const upd = () => { td3.textContent = resolveName(n.key); };
+      sel.onchange = () => { n.mode = sel.value; upd(); };
+      upd(); td2.appendChild(sel);
+      tr.append(td1, td2, td3); tb.appendChild(tr);
+    }
+    table.appendChild(tb); wrap.appendChild(table); host.appendChild(wrap);
+  }
+}
+$('nameFilter').oninput = renderNames;
+$('onlyFlagged').onchange = renderNames;
+
+function currentOutputs() { const r = exportModel(); return { json: JSON.stringify(r, null, 2), md: toMarkdown(r) }; }
+function renderPreview() {
+  const o = currentOutputs();
+  $('preview').value = previewTab === 'md' ? o.md : o.json;
+  $('tabMd').classList.toggle('active', previewTab === 'md');
+  $('tabJson').classList.toggle('active', previewTab === 'json');
+}
+$('toPreviewBtn').onclick = () => { $('s4').classList.remove('hidden'); renderPreview(); $('s4').scrollIntoView({ behavior: 'smooth' }); };
+$('tabMd').onclick = () => { previewTab = 'md'; renderPreview(); };
+$('tabJson').onclick = () => { previewTab = 'json'; renderPreview(); };
+$('backNames').onclick = () => { $('s3').scrollIntoView({ behavior: 'smooth' }); };
+
+function download(filename, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+const base = () => 'asana-structure-' + today + (DEMO ? '-demo' : '');
+$('dlMd').onclick = () => download(base() + '.md', currentOutputs().md, 'text/markdown');
+$('dlJson').onclick = () => download(base() + '.json', currentOutputs().json, 'application/json');
+$('dlBoth').onclick = () => { const o = currentOutputs(); download(base() + '.md', o.md, 'text/markdown'); setTimeout(() => download(base() + '.json', o.json, 'application/json'), 400); };
+window.addEventListener('pagehide', forgetToken);
+
+// ---------------------------------------------------------------- demo data (all invented)
+const Demo = (() => {
+  let n = 1000; const id = () => String(++n);
+  const ws = { gid: id(), name: 'Demo Advisory Group', is_organization: true };
+  const teams = [{ gid: id(), name: 'Planning', visibility: 'secret' }, { gid: id(), name: 'Operations', visibility: 'request_to_join' }];
+  const opt = (name, color) => ({ gid: id(), name, enabled: true, color });
+  const fields = [
+    { gid: id(), name: 'Stage', resource_subtype: 'enum', representation_type: 'enum', is_global_to_workspace: true, is_formula_field: false, enum_options: [opt('Not started', 'none'), opt('Waiting on client', 'yellow'), opt('Waiting on carrier', 'orange'), opt('Done', 'green')] },
+    { gid: id(), name: 'Product', resource_subtype: 'enum', representation_type: 'enum', is_global_to_workspace: true, is_formula_field: false, enum_options: [opt('Fixed annuity', 'blue'), opt('Variable annuity', 'purple'), opt('Whole life', 'green'), { gid: id(), name: 'Zzyzx follow-up', enabled: false, color: 'red' }] },
+    { gid: id(), name: 'Premium', resource_subtype: 'number', representation_type: 'number', format: 'currency', currency_code: 'USD', precision: 0, is_global_to_workspace: true, is_formula_field: false, enum_options: [] },
+    { gid: id(), name: 'Submitted on', resource_subtype: 'date', representation_type: 'date', is_global_to_workspace: false, is_formula_field: false, enum_options: [] },
+    { gid: id(), name: 'Advisor', resource_subtype: 'people', representation_type: 'people', is_global_to_workspace: true, is_formula_field: false, enum_options: [] },
+  ];
+  const tags = [{ gid: id(), name: 'Urgent', color: 'red' }, { gid: id(), name: 'Quarterwood estate', color: 'blue' }];
+  const templates = [
+    { gid: id(), name: 'Planning Roadmap', team: { gid: teams[0].gid }, public: false, requested_dates: [{ gid: id(), name: 'Kickoff date' }], requested_roles: [{ gid: id(), name: 'Advisor' }] },
+    { gid: id(), name: 'Annuity App', team: { gid: teams[1].gid }, public: false, requested_dates: [], requested_roles: [] },
+    { gid: id(), name: 'Eagle App', team: { gid: teams[1].gid }, public: false, requested_dates: [], requested_roles: [] },
+  ];
+  const layouts = {
+    'Planning Roadmap': ['Discovery', 'Data gathering', 'Analysis', 'Plan delivery', 'Implementation', 'Ongoing review'],
+    'Annuity App': ['Application', 'Suitability', 'Submitted', 'Issued', 'Delivered'],
+    'Eagle App': ['Paperwork', 'Submitted', 'Approved'],
+  };
+  const families = ['Testerson', 'Sampleton', 'Placeholder', 'Fictiv', 'Mockridge', 'Demoworth', 'Quarterwood', 'Exampleby'];
+  const projects = [];
+  families.forEach((f, i) => {
+    const tname = Object.keys(layouts)[i % 3];
+    projects.push({ gid: id(), name: f + ' Household - ' + tname, archived: i === 7, privacy_setting: 'private_to_team', default_view: i % 2 ? 'board' : 'list', color: 'light-green', icon: 'list', team: { gid: tname === 'Planning Roadmap' ? teams[0].gid : teams[1].gid }, created_at: '2025-0' + (1 + i) + '-14T10:00:00Z', modified_at: '2026-11-0' + (1 + i) + 'T10:00:00Z', start_on: null, due_on: i % 2 ? '2027-01-15' : null, completed: false, _layout: tname });
+  });
+  projects.push({ gid: id(), name: 'Office admin', archived: false, privacy_setting: 'public_to_workspace', default_view: 'list', team: { gid: teams[1].gid }, created_at: '2024-03-01T10:00:00Z', modified_at: '2026-12-01T10:00:00Z', _layout: null, _sections: ['To do', 'Mockridge paperwork', 'Done'] });
+  const sections = {}, tasks = {}, subtasks = {};
+  for (const p of projects) {
+    const secNames = p._layout ? layouts[p._layout] : p._sections;
+    sections[p.gid] = secNames.map(s => ({ gid: id(), name: s }));
+    tasks[p.gid] = [];
+    sections[p.gid].forEach((s, si) => {
+      for (let k = 0; k < 3; k++) {
+        const done = si < 2;
+        const t = { gid: id(), name: 'SECRET task name ' + k, notes: 'SECRET notes', completed: done, resource_subtype: k === 2 && si === 0 ? 'milestone' : 'default_task', assignee: k ? { gid: '9' } : null, due_on: k === 1 ? (done ? '2026-01-10' : '2026-11-20') : null, start_on: null, num_subtasks: k === 0 ? 2 : 0, memberships: [{ project: { gid: p.gid }, section: { gid: s.gid } }], tags: k === 1 && si === 2 ? [{ gid: tags[0].gid }] : [], dependencies: k === 2 ? [{ gid: '1' }] : [], custom_fields: [{ gid: fields[0].gid, display_value: k ? 'Waiting on client' : null }, { gid: fields[2].gid, display_value: k === 1 ? '$250,000' : null }] };
+        tasks[p.gid].push(t);
+        if (t.num_subtasks) { const a = id(), b = id(); subtasks[t.gid] = [{ gid: a, num_subtasks: 1 }, { gid: b, num_subtasks: 0 }]; subtasks[a] = [{ gid: id(), num_subtasks: 0 }]; }
+      }
+    });
+  }
+  const page = (arr) => ({ data: arr, next_page: null });
+  async function handle(path, params) {
+    await sleep(15);
+    let mm;
+    if (path === '/users/me') return { data: { gid: '9', name: 'Demo User', workspaces: [ws] } };
+    if ((mm = path.match(/^\/workspaces\/(\d+)$/))) return { data: ws };
+    if (/workspace_memberships$/.test(path)) return page([{ is_admin: true, is_guest: false, is_active: true }, { is_admin: false, is_guest: false, is_active: true }, { is_admin: false, is_guest: false, is_active: true }, { is_admin: false, is_guest: true, is_active: true }, { is_admin: false, is_guest: false, is_active: false }]);
+    if (/\/teams$/.test(path)) return page(teams);
+    if (/team_memberships$/.test(path)) return page([{ gid: '1' }, { gid: '2' }, { gid: '3' }]);
+    if (/\/custom_fields$/.test(path)) return page(fields);
+    if (/\/tags$/.test(path)) return page(tags);
+    if (path === '/project_templates') return page(templates);
+    if (path === '/portfolios') throw new ApiError(402, 'Payment Required');
+    if (path === '/goals') return page([{ gid: id(), name: 'Grow AUM 10%', status: 'on_track', is_workspace_level: true, time_period: { display_name: 'FY26' } }]);
+    if (path === '/projects') return page(projects.filter(p => String(p.archived) === params.archived).map(({ _layout, _sections, ...p }) => p));
+    if ((mm = path.match(/^\/projects\/(\d+)\/sections$/))) return page(sections[mm[1]]);
+    if ((mm = path.match(/^\/projects\/(\d+)\/custom_field_settings$/))) return page([{ is_important: true, custom_field: fields[0] }, { is_important: false, custom_field: fields[2] }]);
+    if (path === '/memberships') return page([{ access_level: 'admin' }, { access_level: 'editor' }, { access_level: 'editor' }]);
+    if (path === '/task_templates') return page(params.project === projects[0].gid ? [{ name: 'Annual review checklist', template: { resource_subtype: 'default_task', relative_due_on: 14, subtasks: [{}, {}, {}] } }] : []);
+    if ((mm = path.match(/^\/projects\/(\d+)\/tasks$/))) return page(tasks[mm[1]]);
+    if ((mm = path.match(/^\/tasks\/(\d+)\/subtasks$/))) return page(subtasks[mm[1]] || []);
+    throw new ApiError(404, 'demo: no route for ' + path);
+  }
+  return { handle };
+})();
+
+if (DEMO) { $('demoBanner').classList.remove('hidden'); $('token').placeholder = 'Not needed in demo mode'; }
+})();
+</script>
+</body>
+</html>
